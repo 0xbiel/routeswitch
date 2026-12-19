@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>local.biel.RouteSwitchFree.router</string>
+<key>BundleProgram</key><string>Contents/MacOS/RouteSwitchHelper</string>
+<key>MachServices</key><dict><key>local.biel.RouteSwitchFree.router</key><true/></dict>
+<key>AssociatedBundleIdentifiers</key><array><string>local.biel.RouteSwitchFree</string></array>
+</dict></plist>
