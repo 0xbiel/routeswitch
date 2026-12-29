@@ -35,7 +35,7 @@ struct LoginSwitch: View {
     var body: some View {
         VStack(alignment:.leading,spacing:5) {
             HStack {
-                Label("Start at login",systemImage:"power")
+                Label("Start at login",systemImage:"arrow.right.to.line")
                 Spacer()
                 Toggle("Start at login",isOn:Binding(
                     get:{preference.status == .enabled},
@@ -44,7 +44,7 @@ struct LoginSwitch: View {
             }.help("Open RouteSwitch when you sign in to your Mac. VPN routing stays off until you connect.")
             if preference.status == .requiresApproval || preference.problem != nil {
                 Text(preference.problem ?? "Allow RouteSwitch in Login Items to finish setup.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    .font(.caption).foregroundStyle(Brand.muted).fixedSize(horizontal:false,vertical:true)
                 Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     .buttonStyle(.link).font(.caption)
             }
@@ -74,7 +74,7 @@ final class PresentationDelegate:NSObject,NSApplicationDelegate {
     var body: some Scene {
         Window("RouteSwitch",id:"main") { Dashboard(e:engine) }
         .defaultLaunchBehavior(CommandLine.arguments.contains("--dashboard") || dock ? .presented:.suppressed)
-        .defaultSize(width:988,height:756).windowStyle(.hiddenTitleBar)
+        .defaultSize(width:988,height:640).windowStyle(.hiddenTitleBar)
         MenuBarExtra {
             Quick(e:engine)
         } label: {
@@ -88,14 +88,14 @@ final class PresentationDelegate:NSObject,NSApplicationDelegate {
     }
 }
 extension Engine {
-    var summary:String {active ? (all ? "All apps":"Selected apps") : (busy ? "Working…" : validated ? "Ready to connect":"Disconnected")}
+    var summary:String {active ? (all ? "All apps":"Selected apps") : (busy ? "Working…" : "Disconnected")}
     var endpoint:String {"\(server.uppercased())  ·  \((usedTCP ?? tcp) ? "TCP":"UDP") \(Settings.port(usedTCP ?? tcp,effectiveIndex))"}
     var canStart:Bool {validated && !busy && (all || !paths.isEmpty)}
 }
 struct Modes:View {
     @ObservedObject var e:Engine
     var body:some View {
-        ChoiceStrip(labels:["Selected apps","All apps"],icons:["checkmark.square","square.grid.2x2"],
+        ChoiceStrip(labels:["Selected apps","All apps"],icons:["macwindow","square.grid.2x2"],
                     selection:Binding(get:{ e.all ? 1:0 },set:{e.choose(allApps:$0 == 1)}))
             .disabled(e.busy).accessibilityElement(children:.contain).accessibilityLabel("VPN mode")
     }
@@ -105,81 +105,65 @@ struct Box<Content:View>:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12){content}
             .frame(maxWidth:.infinity,alignment:.leading).padding(16)
-            .background(Brand.panel,in:RoundedRectangle(cornerRadius:12))
-            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Brand.border))
+            .background(Brand.panel,in:RoundedRectangle(cornerRadius: Brand.Radius.panel))
+            .overlay(RoundedRectangle(cornerRadius: Brand.Radius.panel).strokeBorder(Brand.border))
     }
 }
 struct Dashboard:View {
     @ObservedObject var e:Engine
     @AppStorage("showInDock") private var dock=false
     @State private var choosingServer=false
+    @State private var showDetails=false
     @State private var onlySelected=false
     @State private var search=""
     @State private var installed=[String]()
     @State private var warning=""
     let pages=["Overview","Applications","Connection","Locations"]
     let icons=["square.grid.2x2","macwindow.on.rectangle","network","globe.americas"]
-    var indicator:some View {Circle().fill(e.active ? Color.mint : e.validated ? .blue : .orange).frame(width:6,height:6)}
+    var indicator:some View {Circle().fill(e.active ? Brand.connected : e.busy ? Brand.ready : Brand.disconnected).frame(width:6,height:6)}
     var sidebar:some View {
         VStack(alignment:.leading,spacing:4){
             Wordmark(size:17)
-                .padding(.leading,8).padding(.top,46).padding(.bottom,12)
+                .padding(.leading,8).padding(.top,46).padding(.bottom,20)
             ForEach([0,3,1,2],id:\.self){ i in
-                if i == 0 { Text("NETWORK").font(.system(size:9,weight:.medium)).tracking(1).foregroundStyle(Brand.muted).padding(.leading,10).padding(.top,16).padding(.bottom,5) }
                 Button{e.page=i} label:{
                     HStack(spacing:10){Image(systemName:icons[i]).frame(width:18).foregroundStyle(e.page==i ? Brand.link:Color.secondary);Text(pages[i]).foregroundStyle(Color.primary);Spacer();if i==1{Text("\(e.paths.count)").font(.caption).padding(.horizontal,7).padding(.vertical,2).background(Color.primary.opacity(0.08),in:Capsule())}}
-                        .font(.system(size:13,weight:e.page==i ? .medium:.regular)).padding(.horizontal,10).padding(.vertical,9)
-                        .background(e.page==i ? Brand.blue.opacity(0.20):.clear,in:RoundedRectangle(cornerRadius:10)).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                        .font(.system(size:14,weight:e.page==i ? .medium:.regular)).padding(.horizontal,10).padding(.vertical,9)
+                        .background(e.page==i ? Brand.selection:.clear,in:RoundedRectangle(cornerRadius: Brand.Radius.control)).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(e.page == i ? .isSelected : [])
             }
             Spacer()
             VStack(alignment:.leading,spacing:9){
                 Divider()
                 LoginSwitch()
-                HStack{Label("Show in Dock",systemImage:"dock.rectangle");Spacer();Toggle("Show in Dock",isOn:$dock).toggleStyle(RouteToggle())}
-                Text("Closing the window keeps RouteSwitch in the menu bar.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                HStack{Text("RouteSwitch 3.6").font(.system(size:11,weight:.medium));Spacer();Button("Quit"){e.stop();NSApp.terminate(nil)}.buttonStyle(.plain).disabled(e.busy)}.font(.caption).foregroundStyle(.secondary)
+                HStack{Label("Show in Dock",systemImage:"dock.rectangle").fixedSize();Spacer();Toggle("Show in Dock",isOn:$dock).toggleStyle(RouteToggle())}
+                Button { e.stop(); NSApp.terminate(nil) } label: {
+                    Label("Quit RouteSwitch",systemImage:"rectangle.portrait.and.arrow.right").frame(height:30)
+                }.buttonStyle(.plain).disabled(e.busy)
             }.padding(8).padding(.bottom,12)
-        }.padding(.horizontal,12).frame(width:224)
+        }.padding(.horizontal,12).frame(width:212)
     }
     var body:some View {
         HStack(spacing:0){
             sidebar
             VStack(spacing:0){
-                if e.page==1 || e.page==2 {
-                HStack(spacing:8) {
-                    indicator
-                    Text(e.active ? "Routing enabled" : e.page==0 && !e.busy && !e.validated ? "VPN off" : e.summary).fontWeight(.medium)
-                    Spacer()
-                    Text(e.active ? e.summary : "NordVPN  ·  OpenVPN").foregroundStyle(.secondary)
-                }.font(.system(size:12)).padding(.horizontal,20).frame(height:38)
-                Divider().opacity(0.5)
-                }
                 if e.page==3 {
                     Locations(e:e,full:true).padding(18)
                 } else if e.page==1 {
                     VStack(alignment:.leading,spacing:14) {
-                        Text("Applications").font(.system(size:23,weight:.semibold)).tracking(-0.7)
+                        pageHeader
                         library
                     }.frame(maxWidth:900).padding(.horizontal,24).padding(.vertical,16)
                 } else {
                 ScrollView {
-                    VStack(alignment:.leading,spacing:12){
-                        HStack(alignment:.center) {
-                            Text(pages[e.page]).font(.system(size:23,weight:.semibold)).tracking(-0.7)
-                            Spacer()
-                            if e.busy {ProgressView().controlSize(.small)}
-                            if e.page==0 {
-                                Button{e.page=3}label:{Label("Change location",systemImage:"globe.americas.fill").font(.callout).padding(.horizontal,12).frame(height:30).background(Color.primary.opacity(0.06),in:Capsule())}.buttonStyle(.plain).foregroundStyle(Brand.link)
-                            }
-                        }
+                    VStack(alignment:.leading,spacing:14){
                         if e.page==0 { overview }
-                        else { connection }
-                    }.frame(maxWidth:900,alignment:.leading).padding(.horizontal,28).padding(.vertical,16).frame(maxWidth:.infinity)
+                        else { pageHeader; connection }
+                    }.frame(maxWidth:900,alignment:.leading).padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
                 }.id(e.page)
                 }
-            }.background(Brand.base).clipShape(RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Brand.border)).padding(8)
+            }.background(Brand.base).clipShape(RoundedRectangle(cornerRadius: Brand.Radius.window))
+                .overlay(RoundedRectangle(cornerRadius: Brand.Radius.window).strokeBorder(Brand.border)).padding(8)
         }.ignoresSafeArea(.container,edges:.top).background(Brand.ink).tint(Brand.link)
             .frame(minWidth:920,minHeight:640).onAppear{reload()}.task {await e.refresh()}
             .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in e.refreshRouter()}
@@ -191,54 +175,108 @@ struct Dashboard:View {
                 }
             }
     }
-    var mode:some View {
-        Box {
-            HStack(spacing:12){
-                VStack(alignment:.leading,spacing:4) {
-                    Text("VPN mode").font(.system(size:14,weight:.semibold))
-                    Text(e.all ? "Route all eligible apps through NordVPN." : "Only selected apps use NordVPN.").font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Modes(e:e).frame(width:328)
-            }
+    var pageHeader:some View {
+        HStack {
+            Text(pages[e.page]).font(.system(size:23,weight:.semibold)).tracking(-0.7)
+            Spacer()
+            indicator
+            Text(e.summary).foregroundStyle(Brand.muted).font(.callout)
         }
     }
     var action:some View {
         HStack {
             if e.busy {ProgressView().controlSize(.small)}
-            Text(e.status).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            Text(e.status).font(.callout).foregroundStyle(Brand.muted).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
             Spacer()
-            if e.active { Button("Disconnect"){e.stop()} }
-            else if e.page==0 && !e.validated {Button("Set up connection"){e.page=2}.buttonStyle(PrimaryAction())}
-            else {Button("Start routing…"){Task{await e.start()}}.disabled(!e.canStart).buttonStyle(PrimaryAction())}
+            if e.busy { CancelAttempt(e:e) }
+            else if e.active { Button("Disconnect"){e.stop()} }
+            else {Button("Start routing…"){e.runAttempt {await e.start()}}.disabled(!e.canStart).buttonStyle(PrimaryAction())}
         }
     }
     var overview:some View {
         Group {
             VPNCard(e:e){e.page=2}
-            if e.busy || (!e.active && !e.validated && e.status != "Ready for a connection test" && e.status != "Ready to test this connection") {Text(e.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)}
-            mode
             HStack(alignment:.top,spacing:14){
                 Box {Locations(e:e)}
-                VStack(spacing:14){
-                    Box {
-                        HStack{Text("Selected apps").font(.headline);Spacer();Button("Manage"){e.page=1}.buttonStyle(.plain).foregroundStyle(Brand.link)}
-                        if e.paths.isEmpty {Text("No apps selected").foregroundStyle(.secondary)}
-                        ForEach(e.paths.prefix(3),id:\.self){path in
-                            HStack{Image(nsImage:NSWorkspace.shared.icon(forFile:path)).resizable().frame(width:32,height:32);Text(title(path)).lineLimit(1);Spacer();if e.active && !e.all {Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.primary).accessibilityLabel("Selected for VPN")}}
+                routingSummary.frame(width:300)
+            }.fixedSize(horizontal:false,vertical:true)
+        }
+    }
+
+    private var vpnDestination:some View {
+        Text(e.active ? "VPN":"VPN on connect")
+            .font(.system(size:13,weight:e.active ? .medium:.regular))
+            .foregroundStyle(e.active ? Brand.connected:Brand.muted)
+            .accessibilityLabel(e.active ? "Routed through VPN":"Uses VPN when connected")
+    }
+
+    private func routeRow(_ title:String, icon:String, viaVPN:Bool) -> some View {
+        HStack(spacing:10) {
+            Image(systemName:icon).frame(width:32,height:32).foregroundStyle(Brand.muted)
+            Text(title).font(.system(size:14,weight:.medium))
+            Spacer()
+            if viaVPN { vpnDestination } else { Text("Direct").foregroundStyle(Brand.muted) }
+        }
+    }
+
+    private var routingSummary:some View {
+        Box {
+            HStack {
+                Text("VPN routing").font(.system(size:15,weight:.semibold))
+                Spacer()
+                if !e.all {
+                    Button {e.page=1} label: {
+                        HStack(spacing:4) {
+                            Text(e.paths.count > 3 ? "View all \(e.paths.count)" : "Manage apps")
+                            Image(systemName:"chevron.right").font(.caption2)
                         }
-                        if e.paths.count>3 {Button("Show all \(e.paths.count) apps"){e.page=1}}
-                    }
-                    Box {
-                        HStack{Text("Connection details").font(.headline);Spacer();Image(systemName:"network").foregroundStyle(.secondary)}
-                        HStack{Text("Provider");Spacer();Text("NordVPN").foregroundStyle(.secondary)}
-                        HStack{Text("Protocol");Spacer();Text((e.usedTCP ?? e.tcp) ? "OpenVPN TCP":"OpenVPN UDP").foregroundStyle(.secondary)}
-                        HStack{Text("Port");Spacer();Text(e.awaitingChoice && e.index == -1 ? "Auto":String(Settings.port(e.usedTCP ?? e.tcp,e.effectiveIndex))).foregroundStyle(.secondary)}
-                        HStack{Text("HTTPS test");Spacer();Text(e.times[e.server].map{"\($0) ms"} ?? "—").monospacedDigit().foregroundStyle(.secondary)}
-                    }
-                }.frame(width:235)
+                    }.buttonStyle(.plain).foregroundStyle(Brand.link)
+                }
             }
-            Label(e.all ? "All apps mode routes DNS through NordVPN. No kill switch." : "No kill switch. Selected mode sends DNS and unidentified traffic directly.",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
+            Modes(e:e)
+            VStack(alignment:.leading,spacing:8) {
+                if e.all {
+                    routeRow("App traffic",icon:"square.stack.3d.up",viaVPN:true)
+                    routeRow("DNS queries",icon:"point.3.connected.trianglepath.dotted",viaVPN:true)
+                    routeRow("Unknown apps",icon:"questionmark.diamond",viaVPN:true)
+                        .help("Traffic that RouteSwitch cannot match to an app")
+                } else if e.paths.isEmpty {
+                    Button("Choose apps"){e.page=1}.buttonStyle(.link)
+                } else {
+                    ForEach(e.paths.prefix(3),id:\.self) { path in
+                        HStack(spacing:10) {
+                            Image(nsImage:NSWorkspace.shared.icon(forFile:path)).resizable().frame(width:32,height:32)
+                            Text(title(path)).lineLimit(1).font(.system(size:14,weight:.medium))
+                            Spacer()
+                            vpnDestination
+                        }
+                    }
+                    if e.paths.count <= 2 {
+                        routeRow("Other apps",icon:"square.stack.3d.up",viaVPN:false)
+                    }
+                }
+            }.frame(maxWidth:.infinity,minHeight:117,alignment:.topLeading)
+            Divider()
+            Button {showDetails.toggle()} label: {
+                HStack {
+                    Label("Connection details",systemImage:"slider.horizontal.3")
+                    Spacer()
+                    if let ms=e.times[e.server] {
+                        Text("\(ms) ms").monospacedDigit().foregroundStyle(Brand.muted)
+                    }
+                    Image(systemName:"chevron.right").font(.caption2)
+                }.frame(height:24).contentShape(Rectangle())
+            }.buttonStyle(.plain).popover(isPresented:$showDetails) {
+                Grid(alignment:.leading,horizontalSpacing:24,verticalSpacing:10) {
+                    GridRow {Text("Provider"); Text("NordVPN")}
+                    GridRow {Text("Protocol"); Text((e.usedTCP ?? e.tcp) ? "OpenVPN TCP":"OpenVPN UDP")}
+                    GridRow {Text("Port"); Text(e.awaitingChoice && e.index == -1 ? "Auto":String(Settings.port(e.usedTCP ?? e.tcp,e.effectiveIndex)))}
+                    GridRow {Text("HTTPS test"); Text(e.times[e.server].map{"\($0) ms"} ?? "Not tested")}
+                }.padding(16)
+            }
+            Label(e.all ? "No kill switch. Traffic can bypass the VPN if it disconnects." : "No kill switch. DNS and traffic from unknown apps bypass the VPN.",systemImage:"info.circle")
+                .font(.system(size:13)).foregroundStyle(Color.primary.opacity(0.8))
+                .fixedSize(horizontal:false,vertical:true).help("If the VPN drops, your internet connection stays open.")
         }
     }
     func reload(){
@@ -251,7 +289,7 @@ struct Dashboard:View {
         HStack(spacing:12){
             Image(nsImage:NSWorkspace.shared.icon(forFile:path)).resizable().frame(width:32,height:32)
             VStack(alignment:.leading,spacing:2){Text(title(path)).fontWeight(.medium)
-                Text(FileManager.default.fileExists(atPath:path) ? (path as NSString).abbreviatingWithTildeInPath:"Application missing").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)}
+                Text(FileManager.default.fileExists(atPath:path) ? (path as NSString).abbreviatingWithTildeInPath:"Application missing").font(.caption).foregroundStyle(Brand.muted).lineLimit(1).truncationMode(.middle)}
             Spacer()
             if editable {Toggle(title(path),isOn:Binding(get:{e.paths.contains(path)},set:{on in
                 if on {add(path)} else {e.paths.removeAll{$0==path}}
@@ -277,26 +315,25 @@ struct Dashboard:View {
             }
             if e.active {
                 HStack {Label("Disconnect to change the app list.",systemImage:"lock").foregroundStyle(Brand.muted);Spacer();Button("Disconnect"){e.stop()}}
-                    .padding(12).background(Brand.panel,in:RoundedRectangle(cornerRadius:10))
+                    .padding(12).background(Brand.panel,in:RoundedRectangle(cornerRadius: Brand.Radius.control))
             }
             if !warning.isEmpty {Text(warning).foregroundStyle(.orange)}
             HStack(spacing:10) {
                 Image(systemName:"checkmark.shield.fill").foregroundStyle(Brand.link)
                 Text("\(e.paths.count) selected").fontWeight(.semibold)
-                Text("Includes bundled helpers").foregroundStyle(.secondary)
+                Text("Includes app helpers").foregroundStyle(Brand.muted)
                 Spacer()
-                Text("\(list.count) shown").foregroundStyle(.secondary)
             }.font(.callout).padding(.horizontal,4)
             ScrollView {
             LazyVStack(spacing:0){
                 if list.isEmpty {Text("No matching apps").padding()}
                 ForEach(list,id:\.self){path in
                     appRow(path,true).padding(.horizontal,14).padding(.vertical,10)
-                        .background(e.paths.contains(path) ? Brand.blue.opacity(0.10):Color.clear)
+                        .background(e.paths.contains(path) ? Brand.selection:Color.clear)
                     if path != list.last {Divider().padding(.leading,58)}
                 }
             }
-            }.id(search+String(onlySelected)).background(Brand.panel).clipShape(RoundedRectangle(cornerRadius:14))
+            }.id(search+String(onlySelected)).background(Brand.panel).clipShape(RoundedRectangle(cornerRadius: Brand.Radius.window))
         }
     }
     var tcpDefault:String {e.automatic ? "Auto" : e.tcp ? "443":"1194"}
@@ -312,13 +349,15 @@ struct Dashboard:View {
                     Button(e.helperState == .requiresApproval ? "Open Login Items":"Set up once"){e.setupRouter()}.buttonStyle(PrimaryAction())
                 }
             }
-            Text(e.helperState == .enabled ? "macOS can start VPN routing without a password prompt." : "Approve the helper in macOS to connect without repeated administrator prompts.")
-                .font(.caption).foregroundStyle(.secondary)
+            if e.helperState != .enabled {
+                Text("Approve the helper in macOS to connect without a password prompt.")
+                    .font(.caption).foregroundStyle(Brand.muted)
+            }
         }.disabled(e.busy || e.active)
     }
     var connection:some View {
         Group {
-            mode
+            Box { HStack { Text("VPN routing").font(.headline); Spacer(); Modes(e:e).frame(width:328) } }
             helperPanel
             Box {
                 HStack {
@@ -334,7 +373,7 @@ struct Dashboard:View {
                     }
                 }
                 if e.automatic {
-                    Text(e.catalogSummary).font(.caption).foregroundStyle(.secondary)
+                    Text(e.catalogSummary).font(.caption).foregroundStyle(Brand.muted)
                 }
                 Divider()
                 HStack {
@@ -344,17 +383,17 @@ struct Dashboard:View {
             }.disabled(e.busy || e.active)
             Box {
                 HStack{Label("Service credentials",systemImage:"key").font(.headline);Spacer();Link("Get credentials ↗",destination:URL(string:"https://my.nordaccount.com/dashboard/nordvpn/manual-configuration/service-credentials/")!).foregroundStyle(Color.primary)}
-                SecureField("Service username",text:$e.user).textFieldStyle(.plain).padding(10).background(Brand.base,in:RoundedRectangle(cornerRadius:8))
-                SecureField("Service password",text:$e.password).textFieldStyle(.plain).padding(10).background(Brand.base,in:RoundedRectangle(cornerRadius:8))
+                SecureField("Service username",text:$e.user).textFieldStyle(.plain).padding(10).background(Brand.base,in:RoundedRectangle(cornerRadius: Brand.Radius.control))
+                SecureField("Service password",text:$e.password).textFieldStyle(.plain).padding(10).background(Brand.base,in:RoundedRectangle(cornerRadius: Brand.Radius.control))
                 HStack{
                     Image(systemName:e.saved ? "checkmark.shield.fill":"key.fill").foregroundStyle(e.saved ? Color.green:Color.secondary)
-                    Text(e.vaultNotice).font(.caption).foregroundStyle(.secondary)
+                    Text(e.vaultNotice).font(.caption).foregroundStyle(Brand.muted)
                     Spacer()
                     Button("Save"){e.remember()}.disabled(!e.readyToTest || e.saved)
-                    Button("Forget"){e.forget()}
+                    Button("Forget"){e.forget()}.help("Remove saved credentials from Keychain")
                 }
-                HStack{Text("Use Nord’s manual setup credentials. Keep the desktop VPN disconnected.").font(.caption).foregroundStyle(.secondary);Spacer()
-                    Button(e.saved ? "Test connection" : "Save & test"){Task{await e.test()}}.buttonStyle(PrimaryAction()).disabled(e.user.isEmpty || e.password.isEmpty)}
+                HStack{Text("Keep the NordVPN app disconnected.").font(.caption).foregroundStyle(Brand.muted);Spacer()
+                    Button(e.saved ? "Test connection" : "Save & test"){e.runAttempt {await e.test()}}.buttonStyle(PrimaryAction()).disabled(e.user.isEmpty || e.password.isEmpty)}
             }.disabled(e.busy || e.active)
             Box{action}
             if !e.attempts.isEmpty {
@@ -363,7 +402,6 @@ struct Dashboard:View {
                     ForEach(e.attempts.indices,id:\.self){i in Text(e.attempts[i]).font(.caption).textSelection(.enabled)}
                 }
             }
-            Text("Forget removes the saved service credentials from Keychain.").font(.caption).foregroundStyle(.secondary)
         }.onChange(of:e.tcp){e.reset();Task{await e.refresh()}}.onChange(of:e.index){e.reset()}
     }
 }

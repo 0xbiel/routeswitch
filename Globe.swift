@@ -49,12 +49,15 @@ struct OrbitCamera {
         }
         return lines
     }()
+    private static let ocean = Gradient(colors:[
+        Brand.surface(0x2961CC,0x4076D1), Brand.surface(0x122B70,0x224F98),
+        Brand.surface(0x0A163D,0x153669), Brand.surface(0x05081C,0x10284E)
+    ])
     func draw(_ ctx:inout GraphicsContext) {
         let disk=Path(ellipseIn:CGRect(x:center.x-r,y:center.y-r,width:2*r,height:2*r))
         let light=simd_normalize(V(-0.67,0.78,0.48))
         let lit=CGPoint(x:center.x-r*0.52,y:center.y-r*0.68)
-        ctx.fill(Path(ellipseIn:CGRect(x:center.x-r*1.35,y:center.y-r*1.35,width:2.7*r,height:2.7*r)),with:.radialGradient(Gradient(colors:[.cyan.opacity(0.26),.clear]),center:center,startRadius:r*0.92,endRadius:r*1.28))
-        ctx.fill(disk,with:.radialGradient(Gradient(colors:[Color(red:0.16,green:0.38,blue:0.8),Color(red:0.07,green:0.17,blue:0.44),Color(red:0.04,green:0.085,blue:0.24),Color(red:0.018,green:0.03,blue:0.11)]),center:lit,startRadius:0,endRadius:r*1.7))
+        ctx.fill(disk,with:.radialGradient(Self.ocean,center:lit,startRadius:0,endRadius:r*1.7))
         var lines=Path()
         for line in Self.grid {
             var start=true
@@ -112,13 +115,17 @@ struct EarthView:View,Animatable {
                         first=false
                     }
                     let color=active ? Color(red:0.56,green:0.91,blue:0.72):Color.white
-                    ctx.stroke(path,with:.color(color.opacity(0.72)),style:StrokeStyle(lineWidth:1,lineCap:.round,dash:active ? []:[2,3]))
+                    let outside = active ? Brand.connected : Color.primary
+                    let orbit = Gradient(colors:[color.opacity(0.72),outside.opacity(0.72)])
+                    ctx.stroke(path,with:.radialGradient(orbit,center:camera.center,startRadius:camera.r-1,endRadius:camera.r+1),style:StrokeStyle(lineWidth:1,lineCap:.round,dash:active ? []:[2,3]))
                     func dot(_ v:SIMD3<Double>,_ diameter:Double,_ c:Color) {
                         let p=camera.project(v)
                         ctx.fill(Path(ellipseIn:CGRect(x:p.x-diameter/2,y:p.y-diameter/2,width:diameter,height:diameter)),with:.color(c))
                     }
                     if moving && camera.visible(arc(t)) {
-                        dot(arc(t),11,color.opacity(0.18));dot(arc(t),4,color)
+                        let point = camera.project(arc(t))
+                        let marker = hypot(point.x-camera.center.x,point.y-camera.center.y) > camera.r ? outside : color
+                        dot(arc(t),11,marker.opacity(0.18));dot(arc(t),4,marker)
                     }
                     if target != nil && camera.visible(end) {
                         dot(end,20+10*t,color.opacity(0.15*(1-t)))
@@ -162,13 +169,23 @@ struct Elapsed:View {
 struct SearchBar:View {
     let prompt:String
     @Binding var text:String
+    var shortcut = false
     var body:some View {
         HStack(spacing:8) {
             Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-            TextField(prompt,text:$text).textFieldStyle(.plain)
+            TextField(prompt,text:$text,prompt:Text("")).textFieldStyle(.plain).font(.system(size:14))
+                .overlay(alignment:.leading) {
+                    if text.isEmpty {
+                        Text(prompt).font(.system(size:14)).foregroundStyle(Brand.muted)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+            if shortcut && text.isEmpty {
+                Text("⌘F").font(.caption).foregroundStyle(Brand.muted).accessibilityHidden(true)
+            }
             if !text.isEmpty {
                 Button {text=""} label:{ Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("Clear search")
             }
-        }.padding(.horizontal,11).frame(height:33).background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+        }.padding(.horizontal,11).frame(height:36).background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius: Brand.Radius.control))
     }
 }

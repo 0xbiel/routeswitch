@@ -37,21 +37,22 @@ final class RouterClient {
             switch helperState {
             case .enabled: status="Routing helper approved."
             case .requiresApproval:
-                status="Allow RouteSwitch in Login Items & Extensions, then return to RouteSwitch."
+                reportIssue("Allow RouteSwitch in Login Items & Extensions, then return to RouteSwitch.")
                 SMAppService.openSystemSettingsLoginItems()
-            default: status="macOS couldn’t find the routing helper. Check the installed app."
+            default: reportIssue("macOS couldn’t find the routing helper. Check the installed app.")
             }
         } catch {
             helperState=service.status
-            status="Routing helper setup failed. "+error.localizedDescription+" ("+String((error as NSError).code)+")"
+            reportIssue("Routing helper setup failed. "+error.localizedDescription+" ("+String((error as NSError).code)+")")
         }
     }
     func removeRouter() async {
         guard !active && !busy else {return}
         busy=true
+        status="Removing the routing helper…"
         defer {busy=false;helperState=service.status}
         do {try await service.unregister();status="Routing helper removed."}
-        catch {status=error.localizedDescription}
+        catch {reportIssue(error.localizedDescription)}
     }
     func refreshRouter() {
         let previous=helperState

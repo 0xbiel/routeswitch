@@ -6,6 +6,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/RouteSwitch.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 ./scripts/profiles.sh "$app/Contents/Resources/"
+cp Resources/Flags.plist Resources/FlagIcons-LICENSE.txt "$app/Contents/Resources/"
 mkdir "$stage/RouteSwitch.iconset"
 swiftc -parse-as-library Brand.swift Icon.swift -o "$stage/icon"
 "$stage/icon" "$stage/RouteSwitch.iconset"

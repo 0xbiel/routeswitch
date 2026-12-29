@@ -118,10 +118,44 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
     var location:String { titleFor(server) }
     var readyToTest:Bool { !user.isEmpty && !password.isEmpty && !busy && !active }
 
-    @Published var status = "Ready for a connection test"
+    @Published var status = "Ready for a connection test" {
+        didSet { hasIssue = false }
+    }
+    @Published private(set) var hasIssue = false
+
+    func reportIssue(_ message: String) {
+        status = message
+        hasIssue = true
+    }
+
     @Published var all = false
     @Published var page = 0
     @Published var busy = false
+    @Published private(set) var attempt: Task<Void,Never>?
+
+    func runAttempt(_ work: @escaping @MainActor () async -> Void) {
+        guard attempt == nil, !busy else { return }
+        attempt = Task {
+            defer { attempt = nil }
+            guard !Task.isCancelled else { return }
+            await work()
+            if Task.isCancelled {
+                clean()
+                reset()
+            }
+        }
+    }
+
+    func cancelAttempt() {
+        guard let attempt, !attempt.isCancelled else { return }
+        attempt.cancel()
+        if busy {
+            status = "Cancelling…"
+            // Invalidate any pending helper lease before its reply can arrive.
+            router?.connection.invalidate()
+        }
+    }
+
     @Published var sessionStart:Date?
     @Published var active = false {
         didSet { if active != oldValue { sessionStart = active ? Date() : nil } }
@@ -158,8 +192,10 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
             tested=[]
             let auto=automatic
             if auto || !Settings.servers.contains(profile) {
-                status="Checking available VPN servers…"
-                destinations=Destinations(try await DirectoryCache.shared.nodes(tcp:tcp))
+                status="Checking servers…"
+                let nodes=try await DirectoryCache.shared.nodes(tcp:tcp)
+                try Task.checkCancellation()
+                destinations=Destinations(nodes)
                 loadedTCP=tcp
                 directoryError=false
                 guard destinations.node(profile) != nil else {throw Failure("This location is unavailable for this transport. Choose another location.")}
@@ -191,6 +227,7 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
                             return Trial(id:s,text:nil,result:.init(ms:nil,message:error.localizedDescription))
                         }
                     }
+                    try Task.checkCancellation()
                     for trial in trials {
                         let s=trial.id
                         let detail="\(s.uppercased()) · \(proto)"
@@ -202,14 +239,14 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
                         } else {
                             last=detail+" — "+trial.result.message
                             attempts.append(last)
-                            if trial.fatal {status=last;return}
+                            if trial.fatal {reportIssue(last);return}
                         }
                     }
                     if !times.isEmpty {usedIndex=portIndex;break batches}
                 }
             }
             guard let choice=auto ? destinations.best(profile,times) : times.keys.first,let ms=times[choice] else {
-                status=last.isEmpty ? "No usable profiles found." : "No HTTPS test passed. Last attempt · "+last
+                reportIssue(last.isEmpty ? "No usable profiles found." : "No HTTPS test passed. Last attempt · "+last)
                 return
             }
             guard let selected=relays[choice] else {throw Failure("VPN test session ended. Test again.")}
@@ -218,13 +255,13 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
                 try? await Task.sleep(nanoseconds:180_000_000_000)
                 guard !Task.isCancelled,let self,let selected,self.relay === selected,!self.active,!self.busy else {return}
                 self.reset()
-                self.status="The test session expired. Test again to connect."
+                self.reportIssue("The test expired. Test again to connect.")
             }
             usedTCP=transports[choice]
             winner=choice
             validated=true
             status="\(city(choice)) · \(choice.uppercased()) · \(ms) ms HTTPS · \(times.count) verified. Ready to connect."
-        } catch { status=error.localizedDescription }
+        } catch { reportIssue(error.localizedDescription) }
     }
 
     func start() async {
@@ -238,13 +275,15 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
         defer { busy=false }
         do {
             expiry?.cancel()
-            status="Checking the selected VPN session…"
+            status="Verifying session…"
             guard let relay,try await relay.verify() else {throw Failure("The tested VPN session stopped responding. Test again.")}
-            status="Starting VPN routing…"
+            try Task.checkCancellation()
+            status="Starting VPN…"
             let client=RouterClient()
             router=client
             let request=RoutingRequest(paths:paths,all:all,port:relay.port,token:relay.token,endpoint:relay.endpoint)
             guard try await client.begin(request) else {throw Failure("Routing could not start. Check for an existing session or a changed Mihomo installation.")}
+            try Task.checkCancellation()
             active=true
             recents=Array(([profile]+recents.filter{$0 != profile}).prefix(8))
 
@@ -257,12 +296,12 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
                     guard self.router === client,!Task.isCancelled else {return}
                     if running != true || self.relay?.process.isRunning != true {
                         self.clean()
-                        self.status="Engine stopped. System routing resumed."
+                        self.reportIssue("VPN stopped. System routing resumed.")
                         return
                     }
                 }
             }
-        } catch { clean(); status=error.localizedDescription }
+        } catch { clean(); reportIssue(error.localizedDescription) }
     }
 
     func choose(allApps:Bool) {
@@ -273,12 +312,13 @@ func digest(_ data:Data) -> String { SHA256.hash(data:data).map{String(format:"%
     func toggle() {
         guard active,!busy,let client=router else {return}
         busy=true
+        status="Updating app routing…"
         let mode = !all
         Task {
             defer {busy=false}
             let changed=try? await client.change(mode)
             guard router === client else {return}
-            guard changed==true else {status="Could not switch routing modes.";return}
+            guard changed==true else {reportIssue("Could not switch routing modes.");return}
             all=mode
             status="Mode change requested. Reopen existing connections and verify the exit IP."
         }

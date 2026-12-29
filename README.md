@@ -2,7 +2,10 @@
 
 A macOS menu bar app for sending selected applications or all eligible traffic through NordVPN. RouteSwitch uses SwiftUI, OpenVPN profiles and an external Mihomo installation. It is an independent project for Apple Silicon Macs.
 
-![RouteSwitch dashboard with a simulated connection](docs/overview.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/overview-light.png">
+  <img alt="RouteSwitch dashboard with a simulated connection" src="docs/overview.png">
+</picture>
 
 ## Routing controls
 
@@ -53,3 +56,5 @@ Search with ⌘F, filter by region, star a favorite or browse from a country to 
 ## License and credits
 
 RouteSwitch source is licensed under [GNU GPL version 3 only](LICENSE) (SPDX `GPL-3.0-only`). The globe uses [Natural Earth](https://www.naturalearthdata.com/) map data. [Mihomo](https://github.com/MetaCubeX/mihomo) is installed separately. NordVPN supplies the server directory and profiles. Third-party software, services and trademarks retain their own terms.
+
+Country flags come from [flag-icons 7.10.0](https://github.com/lipis/flag-icons/tree/v7.10.0) under the [MIT license](Resources/FlagIcons-LICENSE.txt). The bundled plist maps two-letter country codes to 72 px PNGs rendered from the square SVGs with resvg 2.6.2. The US and US Minor Outlying Islands stars use explicit paths for renderer compatibility.

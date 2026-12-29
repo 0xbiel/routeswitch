@@ -1,6 +1,12 @@
 import SwiftUI
 
 enum Brand {
+    enum Radius {
+        static let window: CGFloat = 10
+        static let panel: CGFloat = 8
+        static let control: CGFloat = 6
+    }
+
     static func surface(_ dark:UInt32,_ light:UInt32)->Color {
         Color(nsColor:NSColor(name:nil){appearance in
             let hex=appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? dark:light
@@ -9,11 +15,18 @@ enum Brand {
     }
     static let blue=Color(red:0.24,green:0.36,blue:0.96)
     static let link=surface(0x92ACFF,0x294DCB)
-    static let ink = surface(0x101218,0xE9EDF5)
-    static let base = surface(0x15181F,0xF5F7FC)
-    static let panel = surface(0x1E222C,0xFFFFFF)
+    static let ink = surface(0x101010,0xEBEBEB)
+    static let base = surface(0x191919,0xF6F6F6)
+    static let panel = surface(0x232323,0xFFFFFF)
+    static let globePanel = surface(0x1D1D1D,0xFFFFFF)
+    static let disconnect = surface(0x363636,0xFAFAFA)
+    static let connected = surface(0x8FE8B8,0x086746)
+    static let ready = surface(0x56D5FF,0x005C91)
+    static let disconnected = surface(0xFF957B,0xD34625)
     static let ivory = Color(red:0.975,green:0.964,blue:0.925)
-    static let muted = Color.secondary
+    static let muted = surface(0xB3B3B3,0x5C5C5C)
+    static let segment = surface(0x494949,0xFFFFFF)
+    static let selection = Color.primary.opacity(0.09)
     static let border = Color.primary.opacity(0.07)
 }
 

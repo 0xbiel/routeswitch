@@ -1,11 +1,40 @@
 import SwiftUI
 
-extension VPNNode {
-    var flag:String {String(String.UnicodeScalarView(code.unicodeScalars.compactMap{UnicodeScalar(127397+$0.value)}))}
+struct CountryFlag: View {
+    let code: String
+    var size: CGFloat = 24
+
+    private static let flags: [String:Data] = {
+        guard let url = Bundle.main.url(forResource: "Flags", withExtension: "plist"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? PropertyListDecoder().decode([String:Data].self, from: data)) ?? [:]
+    }()
+    private static let cache = NSCache<NSString, NSImage>()
+
+    private var image: NSImage? {
+        let key = code.uppercased()
+        if let cached = Self.cache.object(forKey: key as NSString) { return cached }
+        guard let data = Self.flags[key], let image = NSImage(data: data) else { return nil }
+        Self.cache.setObject(image, forKey: key as NSString)
+        return image
+    }
+
+    var body: some View {
+        Group {
+            if let image { Image(nsImage:image).resizable() }
+            else { Image(systemName:"globe").resizable().foregroundStyle(Brand.muted) }
+        }
+        .frame(width:size,height:size).clipShape(Circle())
+        .overlay(Circle().strokeBorder(Brand.border))
+        .accessibilityHidden(true)
+    }
 }
 
 @MainActor extension Engine {
     func locationDetail(_ key:String)->String {
+        if key == profile, automatic, let winner, validated || active {
+            return location+" · "+winner.uppercased()
+        }
         if let n=destinations.node(key) {
             if key.hasPrefix("city:") {
                 let count=destinations.groups[key]?.count ?? 0
@@ -29,7 +58,7 @@ extension VPNNode {
         stop()
         chooseLocation(key)
         await test()
-        if canStart {await start()}
+        if !Task.isCancelled && canStart {await start()}
     }
 }
 
@@ -50,7 +79,7 @@ struct Locations:View {
     private var term:String {query.trimmingCharacters(in:.whitespacesAndNewlines)}
     private var suggested:[String] {
         var seen=Set<String>()
-        return (["auto"]+e.favorites+e.recents+["country:ES","country:GB","country:FR","country:DE","country:JP","country:CA","country:NL"]).filter{
+        return ([e.profile,"auto"]+e.favorites+e.recents+["country:ES","country:GB","country:FR","country:DE","country:JP","country:CA","country:NL"]).filter{
             seen.insert($0).inserted && ($0=="auto" || index.node($0) != nil)
         }
     }
@@ -110,19 +139,22 @@ struct Locations:View {
         return HStack(spacing:5) {
             Button {select(key)} label:{
                 HStack(spacing:10) {
-                    if isParent {Image(systemName:"bolt.fill").foregroundStyle(Color.blue).frame(width:26)}
-                    else {Text(n?.flag ?? (key=="es145" ? "🇪🇸":"🇺🇸")).font(.system(size:21)).frame(width:30,height:30).background(Color.primary.opacity(0.06),in:Circle()).frame(width:26)}
+                    if isParent {Image(systemName:"bolt.fill").foregroundStyle(Brand.link).frame(width:26)}
+                    else {CountryFlag(code:n?.code ?? (key=="es145" ? "ES":"US")).frame(width:26)}
                     VStack(alignment:.leading,spacing:2) {
-                        Text(name).font(.system(size:13,weight:.semibold)).lineLimit(1)
-                        Text(e.locationDetail(key)).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(name).font(.system(size:14,weight:.medium)).lineLimit(1)
+                        Text(e.locationDetail(key)).font(.system(size:13)).foregroundStyle(Brand.muted).lineLimit(1)
                     }
                     Spacer(minLength:2)
                     if let n=index.byID[key] {
                     ProgressView(value:Double(n.load),total:100).progressViewStyle(.linear)
                         .tint(n.load<60 ? .mint:.orange).frame(width:38).help("Reported server load")
                 }
-                if let ms=e.times[key] {Text("\(ms) ms").font(.caption).foregroundStyle(.secondary)}
-                    if selected {Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.blue)}
+                if let ms=e.times[key] {Text("\(ms) ms").font(.caption).foregroundStyle(Brand.muted)}
+                    if selected {
+                        Image(systemName:e.active ? "checkmark.circle.fill":"checkmark.circle")
+                            .foregroundStyle(Brand.link).accessibilityLabel("Selected location")
+                    }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.disabled(e.busy).help("Choose "+name)
             Button{star(key)} label:{
@@ -134,7 +166,7 @@ struct Locations:View {
                 }.help(index.children[key] == nil ? "Browse servers":"Browse cities").accessibilityLabel("Browse "+name)
             } else {Color.clear.frame(width:23,height:1)}
         }.padding(.horizontal,9).frame(height:45)
-        .background(selected ? Brand.blue.opacity(0.19):hover==key ? Color.primary.opacity(0.06):Color.clear,in:RoundedRectangle(cornerRadius:10))
+        .background(selected ? Brand.selection:hover==key ? Color.primary.opacity(0.06):Color.clear,in:RoundedRectangle(cornerRadius: Brand.Radius.control))
         .onHover{hover=$0 ? key:nil}
     }
     var body:some View {
@@ -146,9 +178,6 @@ struct Locations:View {
                         ScrollView {
                             VStack(spacing:12) {
                                 VPNCard(e:e,compact:true,tall:true){e.page=2}
-                                if e.busy || (!e.active && e.status.contains("—")) {
-                                    Text(e.status).font(.callout).foregroundStyle(.secondary)
-                                }
                                 Box {
                                     HStack {
                                         Text("Quick picks").font(.headline)
@@ -163,71 +192,95 @@ struct Locations:View {
                 }
             } else {directory}
         }.buttonStyle(.plain).task{await e.refresh()}
+            .onChange(of:e.active) { if !e.active { pending=nil } }
     }
     private var directory:some View {
         let keys=rows
         return VStack(alignment:.leading,spacing:9) {
-            HStack {
-                if let key=stack.last,term.isEmpty {
-                    Button{stack.removeLast()}label:{Label(index.children[key] == nil ? e.titleFor(key):index.node(key)?.country ?? "Countries",systemImage:"chevron.left").font(.headline)}
-                } else {
-                    Text("Locations").font(full ? .title2.bold():.headline)
-                    if e.loading {ProgressView().controlSize(.small)}
+            if pending == nil {
+                if !compact || (!stack.isEmpty && term.isEmpty) || e.directoryError || e.loading {
+                    HStack {
+                        if let key=stack.last,term.isEmpty {
+                            Button{stack.removeLast()}label:{Label(index.children[key] == nil ? e.titleFor(key):index.node(key)?.country ?? "Countries",systemImage:"chevron.left").font(.headline)}
+                        } else {
+                            Text("Locations").font(full ? .title2.bold():.system(size:15,weight:.semibold))
+                            if e.loading {ProgressView().controlSize(.small)}
+                        }
+                        Spacer()
+                        if e.directoryError {Text("Offline").font(.caption).foregroundStyle(Brand.muted);Button("Retry"){Task{await e.refresh(force:true)}}.foregroundStyle(Brand.link)}
+                        else if !full && onSelect==nil {
+                            Button{e.page=3}label:{HStack(spacing:4){Text("All locations");Image(systemName:"chevron.right").font(.caption2)}}.foregroundStyle(Brand.link)
+                        } else {Text("\(index.countries.count) countries · \(index.cities.count) cities").font(.caption).foregroundStyle(Brand.muted)}
+                    }
                 }
-                Spacer()
-                if e.directoryError {Text("Offline").font(.caption).foregroundStyle(.secondary);Button("Retry"){Task{await e.refresh(force:true)}}.foregroundStyle(Brand.link)}
-                else if !full && onSelect==nil {
-                    Button{e.page=3}label:{HStack(spacing:4){Text("All locations");Image(systemName:"chevron.right").font(.caption2)}}.foregroundStyle(Brand.link)
-                } else {Text("\(index.countries.count) countries · \(index.cities.count) cities").font(.caption).foregroundStyle(.secondary)}
-            }
-
-            SearchBar(prompt:"Country, city or server ID",text:$query)
-                .focused($focused)
-                .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.blue.opacity(focused ? 0.7:0)))
-                .onSubmit {if !term.isEmpty, pending==nil, let first=keys.first {select(first)}}
-                .background(Button("Find location"){focused=true}.keyboardShortcut("f",modifiers:.command).opacity(0).accessibilityHidden(true))
-            if stack.isEmpty && term.isEmpty {
-                HStack(spacing:16) {
-                    ForEach(0..<3,id:\.self){i in
-                        Button{section=i}label:{
-                            Text(["All","Favorites","Recents"][i]).font(.system(size:12,weight:.semibold))
-                                .foregroundStyle(section==i ? Color.primary:Color.secondary)
-                                .padding(.bottom,5).overlay(alignment:.bottom){Capsule().fill(section==i ? Brand.link:Color.clear).frame(height:2)}
+                SearchBar(prompt:"Search country, city or server",text:$query,shortcut:true)
+                    .focused($focused)
+                    .overlay(RoundedRectangle(cornerRadius: Brand.Radius.control).strokeBorder(Color.blue.opacity(focused ? 0.7:0)))
+                    .onSubmit {if !term.isEmpty, pending==nil, let first=keys.first {select(first)}}
+                    .background(Button("Find location"){focused=true}.keyboardShortcut("f",modifiers:.command).opacity(0).accessibilityHidden(true))
+                if stack.isEmpty && term.isEmpty {
+                    HStack(spacing:16) {
+                        ForEach(0..<3,id:\.self){i in
+                            Button{section=i}label:{
+                                Text(["All","Favorites","Recents"][i]).font(.system(size:12,weight:.semibold))
+                                    .foregroundStyle(section==i ? Color.primary:Brand.muted)
+                                    .padding(.bottom,5).overlay(alignment:.bottom){Capsule().fill(section==i ? Brand.link:Color.clear).frame(height:2)}
+                            }
+                        }
+                        Spacer()
+                        if section==0 {
+                            Menu {
+                                ForEach(["","150","019","142","002","009"],id:\.self){code in
+                                    Button {region=code} label:{
+                                        if region==code {Label(regions[code]!,systemImage:"checkmark")}
+                                        else {Text(regions[code]!)}
+                                    }
+                                }
+                            } label:{Label(regions[region]!,systemImage:"globe").font(.caption.weight(.medium))}
+                            .menuStyle(.borderlessButton).fixedSize().padding(.bottom,5).help("Filter countries by region")
                         }
                     }
-                    Spacer()
-                    if section==0 {
-                        Menu {
-                            ForEach(["","150","019","142","002","009"],id:\.self){code in
-                                Button {region=code} label:{
-                                    if region==code {Label(regions[code]!,systemImage:"checkmark")}
-                                    else {Text(regions[code]!)}
-                                }
-                            }
-                        } label:{Label(regions[region]!,systemImage:"globe").font(.caption.weight(.medium))}
-                        .menuStyle(.borderlessButton).fixedSize().help("Filter countries by region")
-                    }
+                }
+                if full && (!term.isEmpty || stack.last != nil) {
+                    Text(!term.isEmpty ? "Search results · "+String(keys.count):index.children[stack.last ?? ""] == nil ? "Servers by lowest load":"Cities").font(.caption).foregroundStyle(Brand.muted)
                 }
             }
-            if full && (!term.isEmpty || stack.last != nil) {
-                Text(!term.isEmpty ? "Search results · "+String(keys.count):index.children[stack.last ?? ""] == nil ? "Servers by lowest load":"Cities").font(.caption).foregroundStyle(.secondary)
-            }
             if let id=pending {
-                VStack(alignment:.leading,spacing:10) {
-                    Text("Switch to "+e.titleFor(id)+(index.byID[id] != nil ? " · "+id.uppercased():"")+"?").font(.headline)
-                    Text("Traffic uses your regular connection while the new server is tested. If testing fails, the VPN stays off.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    HStack{Button("Cancel"){pending=nil};Spacer();Button("Switch location"){pending=nil;onSelect?();Task{await e.reconnectTo(id)}}.buttonStyle(PrimaryAction())}
-                }.padding(9).frame(maxWidth:.infinity).background(Brand.panel,in:RoundedRectangle(cornerRadius:12))
+                VStack(alignment:.leading,spacing:16) {
+                    HStack(spacing:10) {
+                        CountryFlag(code:index.node(id)?.code ?? "")
+                        Text("Switch to "+e.titleFor(id)+(index.byID[id] != nil ? " · "+id.uppercased():"")+"?")
+                            .font(.system(size:16,weight:.semibold))
+                    }
+                    Text("Traffic will bypass the VPN while the new server is tested. If the test fails, the VPN stays off.")
+                        .foregroundStyle(Brand.muted).fixedSize(horizontal:false,vertical:true)
+                    HStack {
+                        Button("Cancel"){pending=nil}.buttonStyle(SecondaryAction()).keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button("Switch location"){pending=nil;onSelect?();e.runAttempt {await e.reconnectTo(id)}}
+                            .buttonStyle(PrimaryAction()).disabled(!e.active || e.busy)
+                    }
+                }.padding(12).frame(maxWidth:.infinity,minHeight:compact ? 186:full ? nil:289,alignment:.center)
             } else {
                 ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(spacing:2) {
                         if keys.isEmpty {
-                            Text(!term.isEmpty ? "No matching locations":section==1 ? "Star a location to save it here.":"Your recent connections will appear here.").foregroundStyle(.secondary).padding(.vertical,25)
+                            Text(!term.isEmpty ? "No matching locations":section==1 ? "Star a location to save it here.":"Your recent connections will appear here.").foregroundStyle(Brand.muted).padding(.vertical,25)
                         }
                         ForEach(keys,id:\.self){key in row(key)}
                     }
-                }.onAppear {
+                }
+                .mask {
+                    if full {
+                        VStack(spacing:0) {
+                            Color.black
+                            LinearGradient(colors:[.black,.black.opacity(0.2)],startPoint:.top,endPoint:.bottom)
+                                .frame(height:10)
+                        }
+                    } else { Color.black }
+                }
+                .onAppear {
                     if full && section==0 && stack.isEmpty && term.isEmpty && region.isEmpty,
                        let country=index.node(e.profile)?.countryKey {
                         reader.scrollTo(country,anchor:.center)
@@ -245,22 +298,21 @@ struct QuickPlaces:View {
     var body:some View {
         var seen=Set<String>()
         let keys=([e.profile,"auto"]+e.favorites+e.recents+["country:ES","country:GB","country:JP","country:CA"]).filter{e.destinations.node($0) != nil && seen.insert($0).inserted}
-        return VStack(spacing:5){
-            ForEach(keys.prefix(4),id:\.self){key in
+        return VStack(spacing:2){
+            ForEach(keys.prefix(5),id:\.self){key in
                 Button {choose(key)} label:{
                     HStack(spacing:10) {
-                            Text(e.destinations.node(key)?.flag ?? "").font(.title2)
+                            CountryFlag(code:e.destinations.node(key)?.code ?? "")
                             VStack(alignment:.leading,spacing:2) {
                                 Text(e.titleFor(key)).lineLimit(1).font(.headline)
-                                Text(e.locationDetail(key)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(e.locationDetail(key)).font(.caption).foregroundStyle(Brand.muted).lineLimit(1)
                             }
                             Spacer()
                             if e.profile==key {Image(systemName:"checkmark.circle.fill").foregroundStyle(Brand.link)}
                             else if e.favorites.contains(key){Image(systemName:"star.fill").foregroundStyle(.orange)}
-                            else if e.recents.contains(key){Image(systemName:"clock").foregroundStyle(.secondary)}
-                    }.padding(.horizontal,10).padding(.vertical,6).frame(maxWidth:.infinity,alignment:.leading)
-                    .background(e.profile==key ? Brand.blue.opacity(0.19):Brand.panel,in:RoundedRectangle(cornerRadius:13))
-                    .overlay(RoundedRectangle(cornerRadius:13).strokeBorder(e.profile==key ? Brand.link.opacity(0.45):Brand.border))
+                            else if e.recents.contains(key){Image(systemName:"clock").foregroundStyle(Brand.muted)}
+                    }.padding(.horizontal,10).frame(height:45).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(e.profile==key ? Brand.selection:Brand.panel,in:RoundedRectangle(cornerRadius: Brand.Radius.control))
                 }.buttonStyle(.plain).disabled(e.busy)
             }
         }
