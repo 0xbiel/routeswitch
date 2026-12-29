@@ -13,6 +13,7 @@ import Foundation
         for tcp in [true,false] { for index in -1...3 { for mode in 0...2 {
             let data = try Settings.make(s,user:"test",password:"test",all:mode==1,port:mode==2 ? 39412:nil,token:"test",tcp:tcp,index:index)
             let obj = try JSONSerialization.jsonObject(with:data) as! [String:Any]
+            precondition(obj["ipv6"] as? Bool == false)
             let rules = obj["rules"] as! [String]
             if mode != 0 { precondition(rules==["MATCH,Nord"]) }
             else {
@@ -31,8 +32,10 @@ import Foundation
             if mode != 2 {
                 let dns=obj["dns"] as! [String:Any]
                 precondition(dns["enhanced-mode"] as? String == "fake-ip")
+                precondition(dns["ipv6"] as? Bool == false)
                 precondition(dns["nameserver"] as? [String] == ["https://1.1.1.1/dns-query#" + (mode==0 ? "DIRECT":"Nord")])
                 precondition((obj["tun"] as? [String:Any])?["dns-hijack"] as? [String] == ["any:53","tcp://any:53"])
+                precondition((obj["tun"] as? [String:Any])?["inet6-address"] == nil)
                 precondition((obj["profile"] as? [String:Bool])?["store-fake-ip"] == true)
             } else {precondition(obj["dns"] == nil)}
             let proxy=(obj["proxies"] as! [[String:Any]])[0]

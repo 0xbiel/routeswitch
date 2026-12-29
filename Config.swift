@@ -45,7 +45,7 @@ enum Settings {
         // OpenVPN comp-lzo no. Its pinned writer does not compress the payload.
         let vpn:[String:Any] = ["name":"Nord","type":"openvpn","server":String(remote[1]),"port":index == -1 ? (tcp ? 443:1194):number,"proto":tcp ? "tcp" : "udp","username":user,"password":password,"ca":try block("ca"),"tls-auth":try block("tls-auth"),"key-direction":"1","cipher":"AES-256-CBC","auth":"SHA512","comp-lzo":"yes","data-ciphers":["AES-256-GCM","AES-128-GCM","AES-256-CBC"],"ip-stack":["mode":"gvisor"],"udp":true,"ip-version":"ipv4","mtu":1280]
         let rules = try rules(paths,all:all)
-        var c:[String:Any] = ["mode":"rule","log-level":"error","find-process-mode":"always","ipv6":true,"proxies":[vpn],"rules":rules,"profile":["store-selected":false]]
+        var c:[String:Any] = ["mode":"rule","log-level":"error","find-process-mode":"always","ipv6":false,"proxies":[vpn],"rules":rules,"profile":["store-selected":false]]
         if let port {
             c["port"] = port
             c["allow-lan"] = false
@@ -62,17 +62,17 @@ enum Settings {
         let proxy:[String:Any]=["name":"Nord","type":"socks5","server":"127.0.0.1","port":port,
                                 "username":"probe","password":token,"udp":true]
         var c:[String:Any]=["mode":"rule","log-level":"error","find-process-mode":"always",
-                            "ipv6":true,"proxies":[proxy],"rules":try rules(paths,all:all)]
+                            "ipv6":false,"proxies":[proxy],"rules":try rules(paths,all:all)]
         try configureTunnel(&c,all:all,endpoint:endpoint)
         return try JSONSerialization.data(withJSONObject:c,options:[.sortedKeys,.withoutEscapingSlashes])
     }
     private static func configureTunnel(_ c:inout [String:Any],all:Bool,endpoint:String?) throws {
-        var tun:[String:Any] = ["enable":true,"stack":"mixed","auto-route":true,"auto-detect-interface":true,"mtu":1400,"inet6-address":["fdfe:dcba:9876::1/126"]] as [String:Any]
+        var tun:[String:Any] = ["enable":true,"stack":"mixed","auto-route":true,"auto-detect-interface":true,"mtu":1400] as [String:Any]
         // Keep the virtual address pool intact when the supervisor reloads the rules.
         // Selected resolves directly. Only process matches use the VPN for traffic.
         tun["dns-hijack"] = ["any:53","tcp://any:53"]
         let resolver = all ? "https://1.1.1.1/dns-query#Nord" : "https://1.1.1.1/dns-query#DIRECT"
-        c["dns"] = ["enable":true,"ipv6":true,"enhanced-mode":"fake-ip",
+        c["dns"] = ["enable":true,"ipv6":false,"enhanced-mode":"fake-ip",
                 "nameserver":[resolver],"fake-ip-filter":["*.local","localhost"]] as [String:Any]
         c["profile"] = ["store-selected":false,"store-fake-ip":true]
         if let endpoint {

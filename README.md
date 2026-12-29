@@ -49,7 +49,7 @@ Search with ⌘F, filter by region, star a favorite or browse from a country to 
 ## Privacy and limitations
 
 - **There is no kill switch.** Traffic can go direct during startup, location changes, disconnection or failure. A failed location switch leaves routing off.
-- Both modes intercept ordinary DNS on port 53. Selected apps uses direct DNS over HTTPS through Cloudflare. All apps sends it through the VPN. Some IPv6 connections without a usable hostname can fail.
+- Both modes intercept ordinary DNS on port 53. Selected apps uses direct DNS over HTTPS through Cloudflare. All apps sends it through the VPN. The VPN upstream is IPv4-only, so while routing is active RouteSwitch rejects off-link IPv6; IPv6 connections fail fast and apps fall back to IPv4 instead of hanging.
 - Testing briefly writes VPN settings to a private temporary directory. A crash can leave temporary files behind. Keep credentials, profiles, configuration files and logs out of Git.
 - The privileged helper receives local relay credentials, app paths, server IP and routing mode. The VPN service login stays with the user process and local VPN engine. RouteSwitch has no affiliation with NordVPN. Its profile translation has not been verified for full parity with the official client.
 

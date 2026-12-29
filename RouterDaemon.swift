@@ -8,11 +8,43 @@ private func consoleUser(_ uid:uid_t)->Bool {
     return uid != 0 && stat("/dev/console",&info)==0 && info.st_uid==uid
 }
 
+// The OpenVPN upstream is IPv4-only. A broken or absent IPv6 path otherwise
+// leaves IPv6 connections hanging after DNS returns AAAA records. Rejecting
+// off-link IPv6 makes connect fail immediately so clients fall back to IPv4.
+private final class IPv6Suppression {
+    private static let prefixes=["::/1","8000::/1"]
+    private var installed=[String]()
+    init() {
+        for prefix in Self.prefixes where Self.run(["-n","add","-inet6",prefix,"::1","-reject"]) {
+            installed.append(prefix)
+        }
+    }
+    func restore() {
+        for prefix in installed {_ = Self.run(["-n","delete","-inet6",prefix])}
+        installed=[]
+    }
+    @discardableResult
+    private static func run(_ arguments:[String]) -> Bool {
+        let command=Process()
+        command.executableURL=URL(fileURLWithPath:"/sbin/route")
+        command.arguments=arguments
+        command.standardInput=FileHandle.nullDevice
+        command.standardOutput=FileHandle.nullDevice
+        command.standardError=FileHandle.nullDevice
+        do {
+            try command.run()
+            command.waitUntilExit()
+            return command.terminationStatus==0
+        } catch {return false}
+    }
+}
+
 private final class Tunnel {
     private let folder=URL(fileURLWithPath:"/private/var/run/routeswitch."+UUID().uuidString)
     private let child=Process()
     private let request:RoutingRequest
     private var config:URL {folder.appendingPathComponent("config.yaml")}
+    private var ipv6:IPv6Suppression?
     var running:Bool {child.isRunning}
 
     init(_ input:RoutingRequest) throws {
@@ -44,8 +76,9 @@ private final class Tunnel {
             try child.run()
             Thread.sleep(forTimeInterval:0.8)
             guard running else {throw CocoaError(.executableLoad)}
+            ipv6=IPv6Suppression()
             refreshDNS()
-        } catch {try? FileManager.default.removeItem(at:folder);throw error}
+        } catch {ipv6?.restore();ipv6=nil;try? FileManager.default.removeItem(at:folder);throw error}
     }
     private func refreshDNS() {
         for (path,args) in [("/usr/bin/dscacheutil",["-flushcache"]),("/usr/bin/killall",["-HUP","mDNSResponder"])] {
@@ -62,6 +95,7 @@ private final class Tunnel {
     }
     func stop() {
         if running { child.terminate(); child.waitUntilExit() }
+        ipv6?.restore();ipv6=nil
         try? FileManager.default.removeItem(at:folder)
         refreshDNS()
     }
